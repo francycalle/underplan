@@ -3,6 +3,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
 import { DEMO_CHANNELS } from '../src/data/demoLayout.ts';
+import { DEFAULT_BOARD_CONFIG } from '../src/lib/geometry.ts';
+
+// Demo blocked zones: a desk leg on the left, an IKEA ALEX on the right (overhanging the edge)
+const DEMO_CONFIG = {
+  ...DEFAULT_BOARD_CONFIG,
+  obstacles: [
+    { id: 'obs-demo-leg', kind: 'leg', label: 'Desk leg', xMm: -20, yMm: 0, widthMm: 70, depthMm: 600 },
+    { id: 'obs-demo-alex', kind: 'cabinet', label: 'IKEA ALEX', xMm: 925, yMm: 10, widthMm: 360, depthMm: 580 },
+  ],
+};
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,7 +24,7 @@ if (!fs.existsSync(screenshotsDir)) {
 }
 
 async function run() {
-  const url = 'http://localhost:5173';
+  const url = process.env.SCREENSHOT_URL || 'http://localhost:5173';
   console.log(`🌐 Connecting to app at ${url}...`);
 
   console.log('📱 Launching Puppeteer browser...');
@@ -36,9 +46,14 @@ async function run() {
 
     // Populate localStorage with DEMO_CHANNELS if needed
     console.log('📦 Setting demo layout in localStorage...');
-    await page.evaluate((channels) => {
+    await page.evaluate((channels, config) => {
       localStorage.setItem('underplan_channels', JSON.stringify(channels));
-    }, DEMO_CHANNELS);
+      localStorage.setItem('underplan_board_config', JSON.stringify(config));
+      localStorage.setItem('underplan_active_project_id', 'proj_default');
+      localStorage.setItem('underplan_saved_projects', JSON.stringify([
+        { id: 'proj_default', name: 'My Setup', boardConfig: config, channels, updatedAt: Date.now() },
+      ]));
+    }, DEMO_CHANNELS, DEMO_CONFIG);
 
     await page.reload({ waitUntil: 'networkidle0' });
     await new Promise((r) => setTimeout(r, 1200));

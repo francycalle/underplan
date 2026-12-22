@@ -12,6 +12,7 @@ import type {
   ChannelKind,
   ChannelProposal,
   CollisionResult,
+  DeskObstacle,
   GridPoint,
   MountingType,
   PlacementValidity,
@@ -871,6 +872,104 @@ export function optimizeMultiboardTiles(
  * Each tile specifies its matrix coordinates (col, row), absolute hole origins, and tile type.
  */
 export function generateTileMatrix(config: BoardConfig = DEFAULT_BOARD_CONFIG): readonly TileDefinition[] {
+  const blocked = getObstacleBlockedCells(config);
+  if (blocked.size === 0) return generateFullTileMatrix(config);
+  const tiles = config.fitTilesToObstacles === false
+    ? generateFullTileMatrix(config)
+    : generateObstacleFittedTiles(config);
+  // A tile entirely under obstacles cannot be mounted: drop it from the matrix (and so from the BOM).
+  return Object.freeze(tiles.filter((t) => !isTileFullyBlocked(t, blocked)));
+}
+
+/**
+ * Splits [0, total) at the given cut positions, then partitions each segment into tiles <= maxTile.
+ */
+function partitionWithCuts(total: number, cuts: readonly number[], maxTile: number): readonly number[] {
+  const bounds = [0, ...new Set(cuts.filter((c) => c > 0 && c < total))].sort((a, b) => a - b);
+  bounds.push(total);
+  const sizes: number[] = [];
+  for (let i = 0; i < bounds.length - 1; i++) sizes.push(...partitionDimension(bounds[i + 1] - bounds[i], maxTile));
+  return sizes;
+}
+
+/**
+ * Re-cuts the board along every obstacle edge (guillotine cuts across the whole board),
+ * so each resulting tile is either entirely free or entirely under an obstacle.
+ * ponytail: full-board cuts may add small tiles beside short obstacles; local re-tiling if that matters.
+ */
+function generateObstacleFittedTiles(config: BoardConfig): readonly TileDefinition[] {
+  const dims = calculateBoardDimensions(config);
+  const maxTile = config.maxTileHoles || config.tileWidthHoles || 8;
+  const cutsX: number[] = [];
+  const cutsY: number[] = [];
+  for (const o of config.obstacles ?? []) {
+    const cells = getObstacleCells(o, config.holePitchMm);
+    if (cells.length === 0) continue;
+    const first = cells[0];
+    const last = cells[cells.length - 1];
+    cutsX.push(first.x, last.x + 1);
+    cutsY.push(first.y, last.y + 1);
+  }
+  const slicesX = partitionWithCuts(dims.totalHolesX, cutsX, maxTile);
+  const slicesY = partitionWithCuts(dims.totalHolesY, cutsY, maxTile);
+  const prefix = config.platform === 'opengrid' ? 'og' : 'mb';
+
+  const tiles: TileDefinition[] = [];
+  let y = 0;
+  slicesY.forEach((h, r) => {
+    let x = 0;
+    slicesX.forEach((w, c) => {
+      tiles.push({
+        id: `${prefix}-tile-${c}-${r}`,
+        col: c,
+        row: r,
+        widthHoles: w,
+        heightHoles: h,
+        originHoleX: x,
+        originHoleY: y,
+        type: w === h && w >= 2 && w <= 9 ? (`${w}x${w}` as TileSize) : 'custom',
+      });
+      x += w;
+    });
+    y += h;
+  });
+  return tiles;
+}
+
+function isTileFullyBlocked(t: TileDefinition, blocked: ReadonlySet<string>): boolean {
+  for (let y = t.originHoleY; y < t.originHoleY + t.heightHoles; y++) {
+    for (let x = t.originHoleX; x < t.originHoleX + t.widthHoles; x++) {
+      if (!blocked.has(`${x},${y}`)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Grid cells touched (even partially) by an obstacle. Cell (x, y) spans
+ * [x·pitch, (x+1)·pitch) mm from the board's top-left corner.
+ */
+export function getObstacleCells(obstacle: DeskObstacle, pitchMm: number): readonly GridPoint[] {
+  if (obstacle.widthMm <= 0 || obstacle.depthMm <= 0 || pitchMm <= 0) return [];
+  const x0 = Math.floor(obstacle.xMm / pitchMm);
+  const y0 = Math.floor(obstacle.yMm / pitchMm);
+  const x1 = Math.ceil((obstacle.xMm + obstacle.widthMm) / pitchMm) - 1;
+  const y1 = Math.ceil((obstacle.yMm + obstacle.depthMm) / pitchMm) - 1;
+  const cells: GridPoint[] = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells.push({ x, y });
+  return cells;
+}
+
+/** All blocked cell keys ("x,y") for the board's obstacles. */
+export function getObstacleBlockedCells(config: BoardConfig = DEFAULT_BOARD_CONFIG): ReadonlySet<string> {
+  const keys = new Set<string>();
+  for (const o of config.obstacles ?? []) {
+    for (const c of getObstacleCells(o, config.holePitchMm)) keys.add(gridPointKey(c));
+  }
+  return keys;
+}
+
+function generateFullTileMatrix(config: BoardConfig): readonly TileDefinition[] {
   if (config.customTiles && config.customTiles.length > 0) {
     return config.customTiles;
   }
@@ -2021,11 +2120,28 @@ export function isChannelOutOfBounds(
   return false;
 }
 
+/** True if any channel cell lies on an obstacle zone. */
+export function doesChannelOverlapObstacle(
+  channel: PlacedChannel,
+  config: BoardConfig = DEFAULT_BOARD_CONFIG
+): boolean {
+  const blocked = getObstacleBlockedCells(config);
+  return blocked.size > 0 && getChannelFootprint(channel).cells.some((c) => blocked.has(gridPointKey(c)));
+}
+
+/** Hard placement gate used by add / drag / duplicate: off-board or on an obstacle. */
+export function isChannelPlacementBlocked(
+  channel: PlacedChannel,
+  config: BoardConfig = DEFAULT_BOARD_CONFIG
+): boolean {
+  return isChannelOutOfBounds(channel, config) || doesChannelOverlapObstacle(channel, config);
+}
+
 /**
  * Analyzes an entire array of channels on the board, identifying all collisions
  * and overlapping grid coordinates.
  */
-export function findCollisions(channels: readonly PlacedChannel[]): CollisionResult {
+export function findCollisions(channels: readonly PlacedChannel[], config?: BoardConfig): CollisionResult {
   const cellOccupancy = new Map<string, { cell: GridPoint; channelIds: string[] }>();
   const collidingPairsSet = new Set<string>();
   const collidingPairs: [string, string][] = [];
@@ -2052,6 +2168,23 @@ export function findCollisions(channels: readonly PlacedChannel[]): CollisionRes
         }
       } else {
         cellOccupancy.set(key, { cell, channelIds: [channel.id] });
+      }
+    }
+  }
+
+  // Channels sitting on obstacle zones collide with the obstacle (pair: [channelId, obstacleId])
+  for (const o of config?.obstacles ?? []) {
+    for (const cell of getObstacleCells(o, config!.holePitchMm)) {
+      const key = gridPointKey(cell);
+      const hit = cellOccupancy.get(key);
+      if (!hit) continue;
+      overlapCellsMap.set(key, cell);
+      for (const id of hit.channelIds) {
+        const pairKey = `${id}::${o.id}`;
+        if (!collidingPairsSet.has(pairKey)) {
+          collidingPairsSet.add(pairKey);
+          collidingPairs.push([id, o.id]);
+        }
       }
     }
   }
@@ -2095,6 +2228,15 @@ export function canPlaceChannel(
       const key = gridPointKey(cell);
       if (candidateCellKeys.has(key)) {
         collidingIds.add(existing.id);
+        collidingCells.push(cell);
+      }
+    }
+  }
+
+  for (const o of config.obstacles ?? []) {
+    for (const cell of getObstacleCells(o, config.holePitchMm)) {
+      if (candidateCellKeys.has(gridPointKey(cell))) {
+        collidingIds.add(o.id);
         collidingCells.push(cell);
       }
     }

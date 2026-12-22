@@ -183,7 +183,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const activeCat = categories.find((c) => c.id === resolvedCategoryId) || categories[0];
 
-  const collisions = selectedChannel ? findCollisions(channels) : { collidingChannelIds: [], collidingCells: [] };
+  const collisions = selectedChannel ? findCollisions(channels, boardConfig) : { collidingChannelIds: [], collidingCells: [] };
   const isSelectedColliding = selectedChannel
     ? collisions.collidingChannelIds.some(
         ([id1, id2]) => id1 === selectedChannel.id || id2 === selectedChannel.id

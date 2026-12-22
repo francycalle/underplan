@@ -24,9 +24,11 @@ import {
   STANDARD_MULTIBOARD_DIMENSIONS,
   optimizeOpenGridTiles,
   optimizeMultiboardTiles,
+  generateTileMatrix,
 } from '../lib/geometry';
 import { BrandLogo } from './BrandLogo';
 import { ChannelDropdown, MiniNewPopover } from './ChannelDropdown';
+import { ObstaclesEditor } from './ObstaclesEditor';
 
 export const OPENGRID_BED_OPTIONS = [
   { size: 12, label: '12×12 OU (336×336 mm)' },
@@ -67,6 +69,7 @@ const PRESET_COLORS = [
 interface HeaderProps {
   boardConfig: BoardConfig;
   onUpdateConfig: (newConfig: Partial<BoardConfig>) => void;
+  onUpdateObstacles?: (patch: Pick<BoardConfig, 'obstacles' | 'fitTilesToObstacles'>) => void;
   onClearBoard?: () => void;
   onExportCSV: () => void;
   onCopyBOM: () => void;
@@ -94,6 +97,7 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   boardConfig,
   onUpdateConfig,
+  onUpdateObstacles,
   onExportCSV,
   onCopyBOM,
   onExportPNG,
@@ -849,7 +853,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <>
-      <header className="fixed top-8 inset-x-8 z-40 pointer-events-none flex items-start justify-between">
+      <header className="fixed top-8 inset-x-8 z-[45] pointer-events-none flex items-start justify-between">
         {/* Top Left: Brand Logo + Setup Pill (Projects Dropdown) + Live Stats + Categories */}
         <div className="flex flex-col gap-2 pointer-events-auto">
           <div className="flex items-center gap-3">
@@ -892,7 +896,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* In-Place Projects & Surface Dropdown Popover */}
               {isProjectMenuOpen && (
-                <div className="absolute top-full left-0 mt-2.5 w-[365px] rounded-[22px] bg-[#15161A] border-[2px] border-[#2A2D36] shadow-2xl p-4 z-50 flex flex-col gap-3 animate-in fade-in slide-in-from-top-2 duration-150 select-none">
+                <div className="absolute top-full left-0 mt-2.5 w-[365px] rounded-[22px] bg-[#15161A] border-[2px] border-[#2A2D36] shadow-2xl p-4 z-50 max-h-[calc(100vh-8rem)] overflow-y-auto flex flex-col gap-3 animate-in fade-in slide-in-from-top-2 duration-150 select-none">
                   {projectTab === 'list' && (
                     <>
                       {/* Top Row: MY PROJECTS + count + sleek '+' button */}
@@ -1237,11 +1241,20 @@ export const Header: React.FC<HeaderProps> = ({
                             surfaceW,
                             surfaceH,
                             isOpenGrid,
-                            boardConfig.customTiles,
+                            boardConfig.obstacles?.length ? generateTileMatrix(boardConfig) : boardConfig.customTiles,
                             boardConfig.maxTileHoles || 8
                           )}
                         </div>
                       </div>
+
+                      {/* Desk obstacles: legs, drawer cabinets */}
+                      <ObstaclesEditor
+                        obstacles={boardConfig.obstacles ?? []}
+                        boardDepthMm={calculateBoardDimensions(boardConfig).totalHeightMm}
+                        fitTiles={boardConfig.fitTilesToObstacles !== false}
+                        onChange={(obstacles) => onUpdateObstacles?.({ obstacles })}
+                        onToggleFitTiles={(fitTilesToObstacles) => onUpdateObstacles?.({ fitTilesToObstacles })}
+                      />
 
                       {/* Done Button */}
                       <div className="pt-2 border-t border-[#2A2D36]/60">

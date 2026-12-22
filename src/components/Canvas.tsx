@@ -27,7 +27,7 @@ import {
   getYBranchChannelGeometry,
   getChannelOutlinePath,
   getDiagonalChannelGeometry,
-  isChannelOutOfBounds,
+  isChannelPlacementBlocked,
   rotatePlacedChannel,
 } from '../lib/geometry';
 import { channelColors } from '../styles/tokens';
@@ -196,7 +196,7 @@ export const Canvas: React.FC<CanvasProps> = ({
   }, [activeTool]);
 
   // Collision map
-  const collisionResult = useMemo(() => findCollisions(channels), [channels]);
+  const collisionResult = useMemo(() => findCollisions(channels, boardConfig), [channels, boardConfig]);
   const collidingChannelSet = useMemo(() => {
     const set = new Set<string>();
     for (const [id1, id2] of collisionResult.collidingChannelIds) {
@@ -460,7 +460,7 @@ export const Canvas: React.FC<CanvasProps> = ({
               ...targetChannel,
               position: finalPos,
             };
-            if (!isChannelOutOfBounds(moved, boardConfig)) {
+            if (!isChannelPlacementBlocked(moved, boardConfig)) {
               onUpdateChannel(moved);
             }
           }
@@ -647,8 +647,8 @@ export const Canvas: React.FC<CanvasProps> = ({
         yBranchUnits: yBranchUnitsVal,
       };
 
-      // Block placement if outside board boundaries
-      if (isChannelOutOfBounds(newChannel, boardConfig)) {
+      // Block placement if outside board boundaries or on an obstacle
+      if (isChannelPlacementBlocked(newChannel, boardConfig)) {
         return;
       }
 
@@ -715,9 +715,16 @@ export const Canvas: React.FC<CanvasProps> = ({
     const holes: React.ReactNode[] = [];
     const radius = 7.5; // Outer octagon radius in SVG mm units
     const isHighContrast = activeTool === 'measure' || activeTool !== 'select' || isEditingMounts;
+    // Only draw holes that belong to a counted tile (tiles dropped under obstacles are hidden)
+    const tiledCells = new Set<string>();
+    for (const t of generateTileMatrix(boardConfig)) {
+      for (let y = t.originHoleY; y < t.originHoleY + t.heightHoles; y++)
+        for (let x = t.originHoleX; x < t.originHoleX + t.widthHoles; x++) tiledCells.add(`${x},${y}`);
+    }
 
     for (let gy = 0; gy < dims.totalHolesY; gy++) {
       for (let gx = 0; gx < dims.totalHolesX; gx++) {
+        if (!tiledCells.has(`${gx},${gy}`)) continue;
         const { cx, cy } = gridToSvgHoleCenter(gx, gy);
         const isHovered = hoverGridPoint && hoverGridPoint.x === gx && hoverGridPoint.y === gy;
         const isMeasurePointA = measureStart && measureStart.x === gx && measureStart.y === gy;
@@ -793,6 +800,51 @@ export const Canvas: React.FC<CanvasProps> = ({
     }
 
     return borders;
+  };
+
+  // Render desk obstacles (legs, cabinets) as hatched blocked zones in free mm coordinates
+  const renderObstacles = () => {
+    const obstacles = boardConfig.obstacles ?? [];
+    if (obstacles.length === 0) return null;
+    // Board's physical top-left corner sits half a pitch before hole (0, 0)
+    const ox = MARGIN - pitch / 2;
+    const oy = MARGIN - pitch / 2;
+    return (
+      <g className="pointer-events-none">
+        <defs>
+          <pattern id="obstacle-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="10" stroke="#F87171" strokeWidth="2" strokeOpacity="0.35" />
+          </pattern>
+        </defs>
+        {obstacles.map((o) => (
+          <g key={o.id}>
+            <rect
+              x={ox + o.xMm}
+              y={oy + o.yMm}
+              width={Math.max(0, o.widthMm)}
+              height={Math.max(0, o.depthMm)}
+              fill="url(#obstacle-hatch)"
+              stroke="#F87171"
+              strokeOpacity={0.7}
+              strokeWidth={1.5}
+              strokeDasharray="6 3"
+            />
+            <text
+              x={ox + o.xMm + o.widthMm / 2}
+              y={oy + o.yMm + o.depthMm / 2}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="#FCA5A5"
+              fontSize={11}
+              fontWeight={700}
+              className="select-none"
+            >
+              {o.label}
+            </text>
+          </g>
+        ))}
+      </g>
+    );
   };
 
   // Render Ghost CAD Rulers directly into SVG World Coordinates with Spotlight
@@ -1994,6 +2046,9 @@ export const Canvas: React.FC<CanvasProps> = ({
 
             {/* Multiboard Octagonal Snap Hole Grid with High-Contrast tuning */}
             {renderOctagonGrid()}
+
+            {/* Desk obstacles (blocked zones) */}
+            {renderObstacles()}
 
             {/* Placed Channels */}
             {channels.map((ch) => renderChannel(ch, false))}

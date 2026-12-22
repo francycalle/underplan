@@ -105,6 +105,26 @@ export interface BoardConfig {
   readonly customTiles?: readonly TileDefinition[];
   /** Max tile size in holes for parametric partitioner (default: 8) */
   readonly maxTileHoles?: number;
+  /** Physical obstacles under the surface (desk legs, drawer cabinets) that block channels and tiles */
+  readonly obstacles?: readonly DeskObstacle[];
+  /** Re-cut the tile layout along obstacle edges (default: true). When false, only fully covered tiles are dropped. */
+  readonly fitTilesToObstacles?: boolean;
+}
+
+export type ObstacleKind = 'leg' | 'cabinet' | 'custom';
+
+/**
+ * A blocked zone in free millimetre coordinates, measured from the board's top-left corner.
+ * May extend beyond the board edges. Every grid cell it touches is blocked.
+ */
+export interface DeskObstacle {
+  readonly id: string;
+  readonly kind: ObstacleKind;
+  readonly label: string;
+  readonly xMm: number;
+  readonly yMm: number;
+  readonly widthMm: number;
+  readonly depthMm: number;
 }
 
 /**

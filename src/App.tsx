@@ -10,7 +10,7 @@ import {
   MountingType,
   ProjectItem,
 } from './lib/types';
-import { DEFAULT_BOARD_CONFIG, generateTileMatrix, fitBoardToViewport, rotatePlacedChannel, mirrorPlacedChannel, isChannelOutOfBounds } from './lib/geometry';
+import { DEFAULT_BOARD_CONFIG, generateTileMatrix, fitBoardToViewport, rotatePlacedChannel, mirrorPlacedChannel, isChannelPlacementBlocked } from './lib/geometry';
 import { generateBOM, formatBOMAsCSV, formatBOMAsMarkdown } from './lib/bom';
 import { exportSvgAsPng, exportSvgDirect } from './lib/exportMap';
 
@@ -277,7 +277,7 @@ export default function App() {
               y: selected.position.y + 1,
             },
           };
-          if (!isChannelOutOfBounds(cloned, boardConfig)) {
+          if (!isChannelPlacementBlocked(cloned, boardConfig)) {
             setChannels((prev) => [...prev, cloned]);
             setSelectedChannelId(cloned.id);
             showToast('Channel duplicated', 'success');
@@ -538,11 +538,16 @@ export default function App() {
     showToast(`Duplicated "${source.name}"`, 'success');
   };
 
+  // Obstacle edits: plain merge, no viewport refit / toast (fires on every keystroke)
+  const handleUpdateObstacles = (patch: Pick<BoardConfig, 'obstacles' | 'fitTilesToObstacles'>) => {
+    setBoardConfig((prev) => ({ ...prev, ...patch }));
+  };
+
   const handleUpdateConfig = (newConfig: Partial<BoardConfig>) => {
     setBoardConfig((prev) => {
       const updated = { ...prev, ...newConfig };
       const pitch = updated.holePitchMm || (updated.platform === 'opengrid' ? 28 : 25);
-      const totalTiles = updated.cols * updated.rows;
+      const totalTiles = generateTileMatrix(updated).length;
       if (typeof window !== 'undefined') {
         const fit = fitBoardToViewport(updated, window.innerWidth, window.innerHeight);
         setZoom(fit.zoom);
@@ -736,6 +741,7 @@ export default function App() {
         <Header
           boardConfig={boardConfig}
           onUpdateConfig={handleUpdateConfig}
+          onUpdateObstacles={handleUpdateObstacles}
           onClearBoard={handleClearBoard}
           onExportCSV={handleExportCSV}
           onCopyBOM={handleCopyBOM}

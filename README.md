@@ -4,7 +4,7 @@
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.7-blue?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-6.0-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Tests](https://img.shields.io/badge/Tests-105%2F105%20Passing-emerald)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-111%2F111%20Passing-emerald)](tests/)
 
 > **Plan your Underware cable-management layout before you print.**  
 > A fast, polished visual 2D CAD planning tool for Underware 2.0 cable channels mounted on **KeepMaking Multiboard (25mm)** and **openGrid (28mm)** pegboard grids, featuring automated snap connector tallying and Bill of Materials (BOM) generation.
@@ -46,7 +46,7 @@ Open [http://localhost:5173](http://localhost:5173) in your browser to start pla
 ```bash
 npm test
 ```
-Executes the native test suite covering geometry math, discrete rotations, collision algorithms, snap tallying, and acceptance criteria (105/105 passing tests).
+Executes the native test suite covering geometry math, discrete rotations, collision algorithms, snap tallying, and acceptance criteria (111/111 passing tests).
 
 ### 4. Build for Production
 ```bash
@@ -58,7 +58,7 @@ Creates an optimized, type-checked production bundle in `dist/`.
 ```bash
 npm run screenshots
 ```
-Uses Puppeteer and headless Chrome to generate Retina-quality screenshots of the app in `docs/screenshots/`.
+Uses Puppeteer and headless Chrome to generate Retina-quality screenshots of the app in `docs/screenshots/`. The dev server must be running; set `SCREENSHOT_URL` if it is not on `http://localhost:5173` (e.g. `SCREENSHOT_URL=http://localhost:5180 npm run screenshots`).
 
 ---
 
@@ -73,6 +73,7 @@ Uses Puppeteer and headless Chrome to generate Retina-quality screenshots of the
 | **Interactive CAD Canvas** | Top-down SVG viewport featuring authentic octagonal/square snap holes, live grid-snapping, ghost placement preview, channel selection, drag-and-drop repositioning, and inline rotation controls. |
 | **Zoom & Pan Controls** | Smooth canvas navigation with dedicated Zoom In/Out, Auto-Fit Central Board, and keyboard hotkeys (`+` / `-` / `0` / `Space`+drag / Wheel). |
 | **Functional Cable Color Encoding** | Color-code cable pathways by functional category: **Power** (Amber), **Data / USB** (Cyan), **Video / DP** (Purple), **Network / Eth** (Emerald), and **Neutral** (Slate). |
+| **Desk Obstacles (Legs & Cabinets)** | Mark blocked zones under the surface — sit-stand desk legs, IKEA ALEX drawer units, or custom rectangles — in free millimetre coordinates (they may overhang the board edge). Channels cannot be placed on them, and the tile layout is re-cut along their edges so no tile sits half under a cabinet; tiles under obstacles are hidden and dropped from the BOM. A **Fit tiles to obstacles** switch keeps the original grid instead (only fully covered tiles are dropped). |
 | **Collision & Bounds Validation** | Dual-stage collision engine (AABB broadphase + grid-cell set narrowphase) detecting overlaps with pulsed red warning halos and boundary overshoots with amber halos. |
 | **Live Bill of Materials (BOM)** | Persistent header telemetry and slide-out modal drawer detailing required tiles, channel parts, and snap fasteners. |
 | **Smart Spare Snap Policy** | Automatically calculates snap connectors per segment type and applies a configurable **+10% spare rate** (rounded up) for printing safety. |
@@ -91,7 +92,7 @@ Select any placed conduit to inspect physical dimensions (1 MU = 25mm / 1 OU = 2
 ![Contextual Channel Inspector](docs/screenshots/02-channel-inspector.png)
 
 ### 3. Surface & Grid Setup Configurator
-Switch seamlessly between KeepMaking Multiboard (25mm) and openGrid (28mm), customize mounting dimensions, and preview the tile matrix blueprint.
+Switch seamlessly between KeepMaking Multiboard (25mm) and openGrid (28mm), customize mounting dimensions, add desk obstacles (legs, IKEA ALEX, custom), and preview the obstacle-aware tile matrix blueprint.
 ![Surface & Grid Setup Configurator](docs/screenshots/03-grid-setup.png)
 
 ### 4. Real-Time Bill of Materials (BOM) & Hardware Calculator
@@ -127,13 +128,19 @@ Underplan uses explicit, standardized mathematical assumptions:
    - Origin $(0, 0)$ is at the top-left hole of the board.
    - Rotations are discrete 90° clockwise increments ($0^\circ, 90^\circ, 180^\circ, 270^\circ$).
 
+5. **Desk Obstacles:**
+   - Positions and sizes are in millimetres from the board's top-left corner; cell $(x, y)$ spans $[x \cdot p, (x+1) \cdot p)$ mm for pitch $p$.
+   - Any cell an obstacle touches, even partially, is blocked.
+   - **Fit tiles on (default):** every obstacle edge becomes a cut line across the whole board; each segment is partitioned with the usual tile rules, so every tile is either fully free or fully blocked (blocked ones are removed). Narrow free strips may yield 1-hole-wide tiles.
+   - **Fit tiles off:** the original tile grid is kept and only tiles entirely under obstacles are removed.
+
 ---
 
 ## ⚠️ Known MVP Limitations
 
 - **2D Top-Down Simulation:** Underplan plans the horizontal mounting plane. It does not simulate 3D vertical drop brackets, multi-layer Z-stacking raceways, or desk leg risers.
 - **No Direct 3D CAD/STL Export:** Underplan generates comprehensive Bills of Materials and layout specifications; it does not slice STL files or communicate directly with slicers.
-- **Client-Side In-Memory State:** All state is maintained locally in React memory. Reloading resets the canvas (you can save/export via CSV or copy BOM Markdown).
+- **Client-Side Local State:** Projects (surface, obstacles, channels) are saved in the browser's `localStorage` only; there is no cloud sync. Export via CSV or copy BOM Markdown to share.
 - **Simulated Hardware Specifications:** Fastener and channel geometry represent generalized prototype models of the Underware 2.0 and Multiboard ecosystem and should be verified against your specific printer tolerances and filament shrinkage.
 
 ---
@@ -158,6 +165,7 @@ UnderPlan/
 │   │   ├── Canvas.tsx          # Top-down SVG planner canvas with octagon grid & snap
 │   │   ├── Header.tsx          # Top nav bar with board size controls & actions
 │   │   ├── InspectorPanel.tsx  # Channel configuration and property controls
+│   │   ├── ObstaclesEditor.tsx # Desk legs / cabinets editor in Surface Setup
 │   │   ├── Toast.tsx           # Floating notification toast
 │   │   └── ToolPalette.tsx     # Left channel library and tool selector
 │   ├── data/
@@ -177,6 +185,7 @@ UnderPlan/
 ├── tests/
 │   ├── bom.test.ts             # BOM aggregation, formatting, and spare tests
 │   ├── geometry.test.ts        # Geometry, footprint, rotation, and collision tests
+│   ├── obstacles.test.ts       # Obstacle blocking, tile re-cut, and collision tests
 │   └── qa-acceptance.test.ts   # End-to-end acceptance tests (AC-1 to AC-10)
 ├── LICENSE                     # MIT License
 ├── package.json
